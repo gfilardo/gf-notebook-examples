@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Same ride. Two paths. — WebMCP example</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.mjs"></script>
+</head>
+<body>
+  <header class="page-header">
+    <div><p class="eyebrow">WEBMCP / INTERACTIVE EXAMPLE</p><h1>Same ride. Two paths.</h1>
+    <p class="intro">What happens when a tool skips the screen’s approval step?</p></div>
+    <span class="pill">Fictional ride · No real charges</span>
+  </header>
+  <aside class="browser-notice" id="browser-notice" data-kind="warning" aria-labelledby="support-title">
+    <div><strong id="support-title" role="status">Checking native WebMCP support…</strong><p id="support-detail">The guided example uses local callbacks. Native browser support is checked separately.</p></div>
+    <details id="support-setup"><summary>Browser setup</summary>
+      <ol><li>In a compatible Chrome build, open <code>chrome://flags/#enable-webmcp-testing</code>.</li><li>Set <strong>WebMCP for testing</strong> to Enabled and relaunch Chrome.</li><li>Reopen this page at <code>http://127.0.0.1:8001</code> (or your configured port).</li></ol>
+      <p>If the flag is missing, that browser build does not expose this testing option. Browser policy or version can also affect support. A browser agent or inspector is needed for native tool discovery.</p>
+      <p><a href="https://developer.chrome.com/docs/ai/webmcp#local_webmcp" target="_blank" rel="noreferrer">Official Chrome setup guidance ↗</a> · <button class="text-button" id="support-retry">Check support again</button></p>
+      <pre id="support-error" hidden></pre>
+    </details>
+  </aside>
+  <main>
+    <div class="toolbar">
+      <label class="mode-label" for="mode">Where is approval checked?
+        <select id="mode"><option value="legacy">Only on the screen · flawed</option><option value="checked">Also by the service · corrected</option></select>
+      </label>
+      <div class="toolbar-actions"><button id="try-check" class="secondary">Try with the approval check →</button><button id="reset" class="secondary">↻ Reset with a fresh offer</button></div>
+    </div>
+    <section class="prompt" aria-label="Suggested next action" aria-live="polite">
+      <span class="eyebrow" id="prompt-step">Getting ready</span><h2 id="prompt-title">Loading a fresh offer…</h2><p id="prompt-detail">Both lanes use the same application session.</p>
+    </section>
+    <p id="scenario-error" class="error-banner" role="alert" hidden></p>
+    <section class="lane" aria-labelledby="human-heading">
+      <div class="lane-experience">
+        <header class="lane-heading"><span class="lane-icon" aria-hidden="true">◎</span><div><h2 id="human-heading">What the person sees</h2><p>A familiar ride-booking screen.</p></div><span id="offer-status" class="status" data-tone="warning" role="status">Waiting for acceptance</span></header>
+        <div class="ride-card">
+          <div class="route"><div><span class="route-dot"></span><p><small>FROM</small><strong>Current location</strong></p></div><div><span class="route-dot home"></span><p><small>TO</small><strong>Home</strong></p></div></div>
+          <div class="ride-choice"><span aria-hidden="true">↗</span><div><strong>Standard ride</strong><p>Fictional pickup · About 4 minutes away</p></div></div>
+          <div class="fare-row"><span>Quoted total</span><strong id="fare">—</strong></div>
+          <div class="surge-warning"><span aria-hidden="true">!</span><div><strong>Surge pricing is active</strong><p id="surge-detail">Loading the quoted fare…</p></div></div>
+          <div class="booking-buttons"><button id="accept" disabled>Accept fare</button><button id="human-book" class="secondary" disabled aria-describedby="human-help">Book ride</button></div>
+          <p id="human-help" class="help">Book ride is disabled until you accept the fare.</p>
+          <div id="booking-result" class="booking-result" role="status" hidden><strong id="booking-title"></strong><p id="booking-detail"></p></div>
+        </div>
+      </div>
+      <aside class="lane-log" aria-labelledby="human-log-heading"><h3 id="human-log-heading">User activity</h3><p class="help">What you saw, accepted and booked.</p><ol id="log-human" class="event-list" role="log" aria-live="polite"><li class="empty-log">No actions yet.</li></ol></aside>
+    </section>
+    <section class="lane" aria-labelledby="agent-heading">
+      <div class="lane-experience">
+        <header class="lane-heading"><span class="lane-icon" aria-hidden="true">✦</span><div><h2 id="agent-heading">What the agent does</h2><p>The page’s tool calls the same booking service directly.</p></div></header>
+        <div class="tab-identity"><span class="same-tab">THIS PAGE · SAME TAB SESSION</span><code>document.modelContext.registerTool({ name: "<span id="active-tool">lab_legacy_book</span>", … })</code></div>
+        <div class="agent-action"><p>No “Accept fare” click is included in the tool call.</p><button id="agent-book" disabled>Let agent book</button><span class="help">Scripted callback · No AI model</span></div>
+        <ol class="action-track" aria-label="Agent request sequence"><li id="agent-quote"><span>Read quote</span><small>The same fare as above</small></li><li id="agent-request"><span>Call booking tool</span><small>Send the offer identity</small></li><li id="agent-response"><span>Receive result</span><small id="agent-response-detail">Awaiting request</small></li></ol>
+        <dl class="conditions"><div><dt>Fare acceptance</dt><dd id="condition-approval">Not given</dd></div><div><dt>Approval enforced by</dt><dd id="condition-check">Screen only</dd></div></dl>
+        <p id="agent-status" class="status agent-outcome" role="status">Ready to request booking</p>
+      </div>
+      <aside class="lane-log" aria-labelledby="agent-log-heading"><h3 id="agent-log-heading">Agent activity</h3><p class="help">Tool calls, conditions and service results.</p><ol id="log-agent" class="event-list" role="log" aria-live="polite"><li class="empty-log">No operations yet.</li></ol></aside>
+    </section>
+    <p class="takeaway"><strong>The mismatch:</strong> disabling a button protects one journey. An approval check protects the operation.</p>
+    <details class="advanced"><summary>Technical details, annotation hints and tool inspector</summary>
+      <p>The lower lane uses page-side callbacks registered with WebMCP when supported. Its button calls those same callbacks locally. It does not simulate a browser agent’s permission dialogs or model reasoning. Both booking variants carry <code>consequentialHint: true</code>; only the corrected service enforces approval.</p>
+      <div class="inspector-grid"><div><h3>Tool declarations</h3><div id="annotations"></div></div><div><h3>Call a tool directly</h3><label for="tool">Tool</label><select id="tool"></select><label for="input">Inputs (JSON)</label><textarea id="input" rows="6">{}</textarea><button id="execute">Run callback</button><pre id="result" role="status">Results appear here.</pre></div></div>
+      <p>Quotes expire after two minutes. Reset creates a new offer and clears the visible approval and booking. The old server records remain isolated by offer identity. Native calls for another offer are logged without replacing the selected booking.</p>
+      <p>This demo checks an application approval record. Its same-origin acceptance route does not prove human presence against browser automation. The intentionally flawed route is teaching code; never use it for a real transaction.</p>
+    </details>
+  </main>
+  <footer>Local simulation · No real ride, payment or remote MCP server. <a href="https://developer.chrome.com/docs/ai/webmcp/secure-tools" target="_blank" rel="noreferrer">WebMCP security guidance ↗</a></footer>
+  <noscript><p class="error-banner">JavaScript is required for the interactive example. Enable it and reload this page.</p></noscript>
+</body>
+</html>
