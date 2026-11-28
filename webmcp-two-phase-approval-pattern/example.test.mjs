@@ -33,9 +33,16 @@ test('server rejects fabricated approval, cross-account use, changed price, expi
   assert.throws(() => x.store.book('alice', { ...x.input, offerId: other.id }), /APPROVAL_MISMATCH/);
 });
 
-test('approval cannot authorize a second distinct booking', () => {
-  const x = setup(); x.store.book('alice', x.input);
+test('approval cannot authorize a second distinct booking; pre-commit revocation and post-commit cancellation work cleanly', () => {
+  const x = setup();
+  const booking = x.store.book('alice', x.input);
   assert.throws(() => x.store.book('alice', { ...x.input, attemptId: 'two' }), /APPROVAL_ALREADY_USED/);
+  const cancelled = x.store.cancel('alice', booking.id);
+  assert.equal(cancelled.status, 'CANCELLED');
+  assert.equal(cancelled.cancellationFeeCents, 1200);
+  const y = setup();
+  y.store.expire('alice', y.offer.id);
+  assert.throws(() => y.store.book('alice', { ...y.input, attemptId: 'after-expire' }), /OFFER_EXPIRED/);
 });
 
 test('quotes are copied and cannot be altered by callers', () => {

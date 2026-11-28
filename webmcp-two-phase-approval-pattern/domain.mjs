@@ -5,14 +5,16 @@ export class Rejection extends Error {
 }
 
 export function createStore({ now = Date.now } = {}) {
-  const offers = new Map(), 
-    approvals = new Map(), 
-    bookings = new Map(), 
+  const offers = new Map(),
+    approvals = new Map(),
+    bookings = new Map(),
     attempts = new Map();
 
+  const basePriceCents = 2500;
   let priceCents = 8500;
-  const fail = (code, status) => { 
-    throw new Rejection(code, status); 
+  let currentVersion = 1;
+  const fail = (code, status) => {
+    throw new Rejection(code, status);
   };
   const owned = (map, id, account) => {
     const value = map.get(id);
@@ -22,25 +24,64 @@ export function createStore({ now = Date.now } = {}) {
 
   const current = (offer) => {
     if (now() >= offer.expiresAt) fail('OFFER_EXPIRED');
-    if (offer.priceCents !== priceCents) fail('PRICE_CHANGED');
+    if (offer.priceCents !== priceCents || offer.version !== currentVersion) fail('PRICE_CHANGED');
   };
 
   return {
     quote(account, destination) {
       if (typeof destination !== 'string' || !destination.trim() || destination.length > 120) fail('INVALID_DESTINATION', 400);
-      const offer = { id: randomUUID(), account, destination: destination.trim(), priceCents, currency: 'EUR',
-        surgeMultiplier: 3, cancellationFeeCents: 1200, expiresAt: now() + 120000, version: 1 };
+      const id = randomUUID();
+      const offer = {
+        id,
+        offerId: id,
+        account,
+        destination: destination.trim(),
+        service: 'Standard ride',
+        basePriceCents,
+        priceCents,
+        currency: 'EUR',
+        surgeMultiplier: Number((priceCents / basePriceCents).toFixed(1)),
+        cancellationFeeCents: 1200,
+        cancellationConditions: '€12.00 fee after dispatch; free before commit',
+        expiresAt: now() + 120000,
+        version: currentVersion
+      };
       offers.set(offer.id, offer);
       return structuredClone(offer);
     },
     offers(account) { return [...offers.values()].filter(o => o.account === account).map(o => structuredClone(o)); },
     approve(account, offerId) {
       const offer = owned(offers, offerId, account); current(offer);
-      const approval = { id: randomUUID(), account, offerId, version: offer.version, approvedAt: now(), revoked: false, consumed: false };
+      const id = randomUUID();
+      const approval = {
+        id,
+        approvalId: id,
+        account,
+        offerId,
+        version: offer.version,
+        approvedAt: now(),
+        expiresAt: offer.expiresAt,
+        revoked: false,
+        consumed: false
+      };
       approvals.set(approval.id, approval);
       return structuredClone(approval);
     },
-    revoke(account, id) { owned(approvals, id, account).revoked = true; return { status: 'REVOKED' }; },
+    revoke(account, id) {
+      owned(approvals, id, account).revoked = true;
+      return { status: 'REVOKED', approvalId: id };
+    },
+    expire(account, offerId) {
+      const offer = owned(offers, offerId, account);
+      offer.expiresAt = now() - 1;
+      return structuredClone(offer);
+    },
+    cancel(account, bookingId) {
+      const booking = owned(bookings, bookingId, account);
+      booking.status = 'CANCELLED';
+      booking.cancelledAt = now();
+      return structuredClone(booking);
+    },
     book(account, { offerId, approvalId, attemptId }) {
       if (typeof attemptId !== 'string' || !attemptId || attemptId.length > 100) fail('INVALID_ATTEMPT', 400);
       const key = JSON.stringify([account, attemptId]);
@@ -57,7 +98,17 @@ export function createStore({ now = Date.now } = {}) {
       if (approval.revoked) fail('APPROVAL_REVOKED');
       if (approval.consumed) fail('APPROVAL_ALREADY_USED');
       // No await between validation and commit: atomic within this single-process simulation.
-      const booking = { id: randomUUID(), offerId, destination: offer.destination, priceCents: offer.priceCents, currency: offer.currency, status: 'BOOKED' };
+      const booking = {
+        id: randomUUID(),
+        account,
+        offerId,
+        version: offer.version,
+        destination: offer.destination,
+        priceCents: offer.priceCents,
+        currency: offer.currency,
+        cancellationFeeCents: offer.cancellationFeeCents,
+        status: 'BOOKED'
+      };
       approval.consumed = true;
       bookings.set(booking.id, booking);
       attempts.set(key, { fingerprint, bookingId: booking.id });
@@ -65,9 +116,11 @@ export function createStore({ now = Date.now } = {}) {
     },
     price(cents) {
       if (!Number.isSafeInteger(cents) || cents < 100 || cents > 100000) fail('INVALID_PRICE', 400);
-      priceCents = cents;
-      return { priceCents };
+      if (cents !== priceCents) {
+        priceCents = cents;
+        currentVersion += 1;
+      }
+      return { priceCents, version: currentVersion };
     }
   };
-
 }

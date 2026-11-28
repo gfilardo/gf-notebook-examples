@@ -29,9 +29,16 @@ for (const tool of lab.tools) {
   const pre = document.createElement('pre'); pre.textContent = JSON.stringify({ name: tool.name, description: tool.description, annotations: tool.annotations, inputSchema: tool.inputSchema }, null, 2); $('annotations').append(pre);
 }
 $('tool').onchange = () => {
-  const { offer } = lab.snapshot();
+  const { offer, approval } = lab.snapshot();
   const name = $('tool').value;
-  $('input').value = JSON.stringify(name.includes('book') ? { offerId: offer?.id ?? '' } : name === 'quote_ride' ? { destination: 'Home' } : {}, null, 2);
+  const payload = name === 'book_ride'
+    ? { offerId: offer?.id ?? '', approvalId: approval?.id ?? '', attemptId: offer ? `attempt-${offer.id.slice(0, 8)}` : 'attempt-1' }
+    : name.includes('book')
+      ? { offerId: offer?.id ?? '' }
+      : name === 'quote_ride'
+        ? { destination: 'Home' }
+        : {};
+  $('input').value = JSON.stringify(payload, null, 2);
 };
 $('execute').onclick = async () => {
   try { output(await lab.tools.find(t => t.name === $('tool').value).execute(JSON.parse($('input').value))); }
@@ -41,10 +48,15 @@ let nativeRegistered = false;
 async function checkSupport() {
   $('support-retry').disabled = true;
   try {
-    const status = await detectSupport({ doc: document, secure: window.isSecureContext, tools: lab.tools,
+    const status = await detectSupport({
+      doc: document,
+      nav: window.navigator,
+      secure: window.isSecureContext,
+      tools: lab.tools,
       register: async (context, tools) => {
         if (!nativeRegistered) { await registerTools(context, tools); nativeRegistered = true; }
-      } });
+      }
+    });
     $('browser-notice').dataset.kind = status.kind;
     $('support-title').textContent = status.title;
     $('support-detail').textContent = status.detail;

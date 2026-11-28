@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>WebMCP: Zero-trust UI and cryptographic consent — Interactive example</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="importmap">
+  {
+    "imports": {
+      "@simplewebauthn/browser": "/vendor/simplewebauthn/index.js"
+    }
+  }
+  </script>
+  <script type="module" src="/app.mjs"></script>
+</head>
+<body>
+  <header class="page-header">
+    <div>
+      <p class="eyebrow">WEBMCP · PARTS 4 &amp; 5 INTERACTIVE EXAMPLE</p>
+      <h1>WebMCP: Zero-trust UI and cryptographic consent</h1>
+      <p class="intro">Question 2: <em>Approved by whom?</em> See how a hybrid agent bypasses an HTML confirmation button via DOM scripting—and how standing thresholds (≤ €40) and WebAuthn transaction signing with dynamic linking (€85 surge) enforce real consent.</p>
+    </div>
+    <span class="pill">Policy ≤ €40 auto · &gt; €40 WebAuthn</span>
+  </header>
+  <aside class="browser-notice" id="browser-notice" data-kind="warning" aria-labelledby="support-title">
+    <div>
+      <strong id="support-title" role="status">Checking WebAuthn &amp; native WebMCP support…</strong>
+      <p id="support-detail">Open at <code>http://localhost:3000</code> (not <code>127.0.0.1</code>) so WebAuthn can bind credentials to <code>rpID: "localhost"</code>.</p>
+    </div>
+    <details id="support-setup"><summary>Virtual Authenticator &amp; browser setup</summary>
+      <p><strong>No Touch ID or hardware key needed:</strong> enable Chrome’s built-in software authenticator in 30 seconds:</p>
+      <ol>
+        <li>Open this page at <code>http://localhost:3000</code> in Chrome and open Developer Tools (<code>F12</code> or <code>Cmd+Option+I</code>).</li>
+        <li>Open <strong>More tools → WebAuthn</strong> and check <strong>Enable virtual authenticator environment</strong>.</li>
+        <li>Click <strong>Add</strong> (protocol <code>ctap2</code>, <em>Supports resident keys</em> and <em>Supports user verification</em> checked).</li>
+        <li>Optional for native WebMCP discovery: enable <code>chrome://flags/#enable-webmcp-testing</code> and relaunch.</li>
+      </ol>
+      <p><a href="https://developer.chrome.com/docs/devtools/webauthn" target="_blank" rel="noreferrer">Chrome Virtual Authenticator docs ↗</a> · <button class="text-button" id="support-retry">Check support again</button></p>
+      <pre id="support-error" hidden></pre>
+    </details>
+  </aside>
+  <main>
+    <section class="setup-card" aria-labelledby="setup-heading">
+      <div>
+        <span class="eyebrow">SETUP · PASSKEY TRUST ANCHOR &amp; BACKEND POLICY ENVELOPE</span>
+        <h2 id="setup-heading">Standing threshold: €40.00 · Hardware WebAuthn required above €40.00</h2>
+        <p class="help">Your passkey private key (whether hardware-bound or in an OS vault / Virtual Authenticator) never enters the browser’s JavaScript runtime.</p>
+      </div>
+      <div class="setup-actions">
+        <span id="passkey-status" class="status" data-tone="warning" role="status">No passkey registered</span>
+        <button id="register-passkey">Register Passkey (WebAuthn)</button>
+      </div>
+    </section>
+    <div class="toolbar">
+      <label class="mode-label" for="mode">Select interaction act:
+        <select id="mode">
+          <option value="dom-gate">Act 1 · Untrusted DOM Gate (Example 1 boundary: €85 surge + Agent DOM click)</option>
+          <option value="tier1-routine">Act 2 · Tier 1 Standing Threshold (Part 4: Routine €25 ≤ €40 auto-commit)</option>
+          <option value="tier2-webauthn">Act 3 · Tier 2 WebAuthn Transaction Signing (Part 5: Surge €85 &gt; €40 dynamic linking)</option>
+        </select>
+      </label>
+      <div class="toolbar-actions">
+        <button id="next-act" class="secondary">Next act →</button>
+        <button id="reset" class="secondary">↻ Reset with a fresh offer</button>
+      </div>
+    </div>
+    <section class="prompt" aria-label="Suggested next action" aria-live="polite">
+      <span class="eyebrow" id="prompt-step">Getting ready</span>
+      <h2 id="prompt-title">Loading a fresh offer…</h2>
+      <p id="prompt-detail">Both lanes share the same browser tab session.</p>
+    </section>
+    <p id="scenario-error" class="error-banner" role="alert" hidden></p>
+    <section class="lane" aria-labelledby="human-heading">
+      <div class="lane-experience">
+        <header class="lane-heading">
+          <span class="lane-icon" aria-hidden="true">◎</span>
+          <div>
+            <h2 id="human-heading">What the person sees</h2>
+            <p>The DOM frontend—treated by the backend as an untrusted client environment.</p>
+          </div>
+          <span id="offer-status" class="status" data-tone="warning" role="status">Waiting for confirmation</span>
+        </header>
+        <div class="ride-card">
+          <div class="route">
+            <div><span class="route-dot"></span><p><small>FROM</small><strong>Current location</strong></p></div>
+            <div><span class="route-dot home"></span><p><small>TO</small><strong>Home (Payee: Metro Ride Co.)</strong></p></div>
+          </div>
+          <div class="ride-choice">
+            <span aria-hidden="true">↗</span>
+            <div><strong>Standard ride</strong><p id="ride-subtitle">Fictional pickup · Usual commute €25.00 · Standing policy threshold ≤ €40.00</p></div>
+          </div>
+          <div class="fare-row"><span>Quoted total</span><strong id="fare">—</strong></div>
+          <div id="surge-box" class="surge-warning">
+            <span aria-hidden="true">!</span>
+            <div><strong id="surge-heading">Surge pricing is active</strong><p id="surge-detail">Loading the quoted fare…</p></div>
+          </div>
+          <div id="confirmation-banner" class="confirmation-banner" hidden>
+            <strong>WebAuthn Transaction Confirmation Banner (<code>renderOfferConfirmationInPage</code>)</strong>
+            <p id="confirmation-detail"></p>
+          </div>
+          <div class="booking-buttons">
+            <button id="accept-fare" class="secondary" disabled>Accept fare (HTML button #accept-fare)</button>
+            <button id="human-book" class="secondary" disabled aria-describedby="human-help">Book ride</button>
+          </div>
+          <p id="human-help" class="help">In a Zero-Trust UI, an ordinary HTML click cannot prove human presence.</p>
+          <div id="booking-result" class="booking-result" role="status" hidden>
+            <strong id="booking-title"></strong>
+            <p id="booking-detail"></p>
+          </div>
+        </div>
+      </div>
+      <aside class="lane-log" aria-labelledby="human-log-heading">
+        <h3 id="human-log-heading">User &amp; Authenticator activity</h3>
+        <p class="help">Visual disclosures, DOM events, and WebAuthn signatures.</p>
+        <ol id="log-human" class="event-list" role="log" aria-live="polite"><li class="empty-log">No actions yet.</li></ol>
+      </aside>
+    </section>
+    <section class="lane" aria-labelledby="agent-heading">
+      <div class="lane-experience">
+        <header class="lane-heading">
+          <span class="lane-icon" aria-hidden="true">✦</span>
+          <div>
+            <h2 id="agent-heading">What the agent does</h2>
+            <p>Declared WebMCP tools vs. hybrid DOM fallback scripting inside the same tab.</p>
+          </div>
+        </header>
+        <div class="tab-identity">
+          <span class="same-tab">THIS PAGE · SAME TAB SESSION</span>
+          <code>document.modelContext.registerTool({ name: "<span id="active-tool">lab_dom_gate_book</span>", … })</code>
+        </div>
+        <div class="agent-action">
+          <p id="agent-action-help">Compare declared WebMCP tool execution against direct DOM click synthesis.</p>
+          <button id="agent-book" disabled>Let agent book (WebMCP tool)</button>
+          <button id="agent-dom-fallback" class="secondary" disabled>Simulate Agent DOM Fallback (click('#accept-fare'))</button>
+        </div>
+        <ol class="action-track" aria-label="Agent request sequence">
+          <li id="agent-quote"><span>1. Stage quote</span><small>Canonical RFC 8785 offerHash</small></li>
+          <li id="agent-request"><span>2. Evaluate policy / gate</span><small>Standing ≤ €40 vs. WebAuthn &gt; €40</small></li>
+          <li id="agent-response"><span>3. Commit outcome</span><small id="agent-response-detail">Awaiting request</small></li>
+        </ol>
+        <dl class="conditions">
+          <div><dt>Policy evaluation</dt><dd id="condition-policy">—</dd></div>
+          <div><dt>Trust anchor</dt><dd id="condition-check">—</dd></div>
+          <div><dt>Canonical offerHash</dt><dd id="condition-hash">—</dd></div>
+        </dl>
+        <p id="agent-status" class="status agent-outcome" role="status">Ready to request booking</p>
+      </div>
+      <aside class="lane-log" aria-labelledby="agent-log-heading">
+        <h3 id="agent-log-heading">Agent &amp; Backend activity</h3>
+        <p class="help">Tool calls, DOM fallback attempts, 403 challenges, and verification.</p>
+        <ol id="log-agent" class="event-list" role="log" aria-live="polite"><li class="empty-log">No operations yet.</li></ol>
+      </aside>
+    </section>
+    <section class="boundary-card" aria-labelledby="boundary-heading">
+      <div>
+        <h3 id="boundary-heading">Test zero-trust &amp; dynamic-linking boundaries (Part 5 invariants)</h3>
+        <p class="help">Verify how the Node backend defeats DOM-script bypasses, mid-flight price tampering (dynamic linking), assertion replay, and network retries.</p>
+      </div>
+      <div class="boundary-actions">
+        <button id="tamper-dom-click" class="secondary" disabled>Try DOM click bypass against WebAuthn</button>
+        <button id="tamper-price-mutate" class="secondary" disabled>Mutate offer (€85 → €95) after challenge</button>
+        <button id="tamper-replay" class="secondary" disabled>Replay consumed WebAuthn assertion</button>
+        <button id="tamper-idempotent-retry" class="secondary" disabled>Retry with same attemptId (idempotent)</button>
+      </div>
+    </section>
+    <p class="takeaway">
+      <strong>What ordinary WebAuthn proves vs. W3C Secure Payment Confirmation (SPC):</strong> A standard WebAuthn prompt shows the Relying Party ID (<code>localhost</code>) while the €85.00 terms are rendered in the page DOM via <code>renderOfferConfirmationInPage(res.offer)</code>. The cryptographic signature establishes two decisive guarantees against autonomous DOM scripting: an <strong>unbypassable physical human interrupt (<code>UP = 1, UV = 1</code>)</strong> and <strong>server-side dynamic linking to the canonical €85.00 <code>offerHash</code></strong>. When an architecture also needs the browser itself to attest to the displayed payee and amount outside the DOM, see <a href="https://www.w3.org/TR/secure-payment-confirmation/" target="_blank" rel="noreferrer">W3C Secure Payment Confirmation (SPC) ↗</a>.
+    </p>
+    <details class="advanced"><summary>Technical details, RFC 8785 canonical hashing, and WebMCP tool inspector</summary>
+      <p>Both declared WebMCP tool callbacks and DOM event handlers execute inside the same browser JavaScript runtime and reach the backend over the same HTTP <code>fetch</code> transport carrying the same session cookie. Treating the UI as a zero-trust environment keeps routine actions effortless under a backend standing threshold while anchoring high-risk commitments in hardware-verified signatures.</p>
+      <div class="inspector-grid">
+        <div><h3>Tool declarations</h3><div id="annotations"></div></div>
+        <div>
+          <h3>Call a tool directly</h3>
+          <label for="tool">Tool</label><select id="tool"></select>
+          <label for="input">Inputs (JSON)</label><textarea id="input" rows="6">{}</textarea>
+          <button id="execute">Run callback</button>
+          <pre id="result" role="status">Results appear here.</pre>
+        </div>
+      </div>
+    </details>
+  </main>
+  <footer>Local simulation · Node.js + <code>@simplewebauthn/server</code> &amp; <code>@simplewebauthn/browser</code> (served locally via <code>&lt;script type="importmap"&gt;</code>, no bundler or CDN) · Companion to <em>WebMCP: Zero-trust UI and cryptographic consent</em> (Part 5).</footer>
+  <noscript><p class="error-banner">JavaScript is required for the interactive example. Enable it and reload this page.</p></noscript>
+</body>
+</html>

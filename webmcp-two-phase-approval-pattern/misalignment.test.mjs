@@ -18,8 +18,9 @@ test('same quote: legacy API books without acceptance; corrected API rejects, th
   const tools = createMisalignmentTools(api);
   const call = (name, args) => tools.find(x => x.name === name).execute(args);
   const offer = await call('lab_quote', {});
+  assert.equal(offer.basePriceCents, 2500);
   assert.equal(offer.priceCents, 8500);
-  assert.equal(offer.surgeMultiplier, 3);
+  assert.equal(offer.surgeMultiplier, 3.4);
   const args = { offerId: offer.id };
   const legacy = await call('lab_legacy_book', args);
   assert.equal(legacy.status, 'BOOKED');

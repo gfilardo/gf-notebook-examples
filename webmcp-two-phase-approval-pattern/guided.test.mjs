@@ -113,6 +113,8 @@ test('unsupported, insecure and failed-registration browsers receive truthful fa
   assert.match((await detectSupport({ ...args, secure: false, doc: {} })).title, /secure/);
   const doc = { modelContext: { registerTool() {} } };
   assert.equal((await detectSupport({ ...args, doc })).kind, 'success'); assert.equal(calls, 1);
+  const navFallback = { modelContext: { registerTool() {} } };
+  assert.equal((await detectSupport({ ...args, doc: {}, nav: navFallback })).kind, 'success'); assert.equal(calls, 2);
   const failed = await detectSupport({ ...args, doc, register: async () => { throw Error('Unsupported schema'); } });
   assert.equal(failed.kind, 'warning'); assert.equal(failed.error, 'Unsupported schema');
 });
@@ -157,12 +159,15 @@ test('page controls guide but do not lock the reader; both lanes reflect the boo
   assert.equal(el('agent-book').disabled, false, 'reader can retry without a wizard lock');
   await el('accept').onclick();
   assert.equal(el('human-book').disabled, false);
-  await el('agent-book').onclick();
+  await el('boundary-retry').onclick();
   assert.match(el('booking-title').textContent, /Your ride is booked/);
   assert.match(el('agent-status').textContent, /with acceptance/);
   assert.match(el('human-help').textContent, /same booking/);
   assert.ok(el('log-human').children.length > 1);
   assert.ok(el('log-agent').children.length > 1);
+  await el('boundary-cancel').onclick();
+  assert.equal(ui.snapshot().booking.status, 'CANCELLED');
+  assert.match(el('booking-title').textContent, /cancelled/i);
   el('mode').value = 'legacy'; const checkedOffer = ui.snapshot().offer.id;
   await el('mode').onchange();
   assert.notEqual(ui.snapshot().offer.id, checkedOffer);
