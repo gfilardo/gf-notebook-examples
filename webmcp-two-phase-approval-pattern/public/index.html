@@ -37,7 +37,7 @@
       <label class="mode-label" for="mode">Where is approval checked?
         <select id="mode">
           <option value="legacy">Only on the screen · flawed (Part 2 shortcut)</option>
-          <option value="checked">Also by the service · verified (Part 3 Draft → Commit)</option>
+          <option value="checked">Also by the service · verified (Part 3 Prepare → Commit)</option>
         </select>
       </label>
       <div class="toolbar-actions">
@@ -145,7 +145,7 @@
     </p>
     <details class="advanced"><summary>Technical details, dual contracts (Contract A &amp; B), annotation hints and tool inspector</summary>
       <p>The lower lane uses page-side callbacks registered with WebMCP (<code>document.modelContext ?? navigator.modelContext</code>) when supported. Its button calls those same callbacks locally. Both booking variants carry <code>consequentialHint: true</code>; only the verified service enforces a server-side approval record bound to the exact offer version.</p>
-      <p><strong>Dual tool contracts:</strong> <code>lab_checked_book</code> demonstrates <strong>Contract B</strong> (same-session server lookup for <code>{ offerId, attemptId }</code>), while <code>book_ride</code> below demonstrates <strong>Contract A</strong> (explicit capability binding requiring <code>{ offerId, approvalId, attemptId }</code>).</p>
+      <p><strong>Dual tool contracts:</strong> In verified mode, the guided button exercises <strong>Contract B</strong> via <code>lab_checked_book</code> (same-session server lookup for <code>{ offerId, attemptId? }</code>, defaulting to <code>lab-&lt;offerId&gt;</code>). <strong>Contract A</strong> is registered via <code>book_ride</code> (explicit capability binding requiring <code>{ offerId, approvalId, attemptId }</code>), paired with <code>read_selected_offer</code> so native callers can read the selected <code>offerId</code> and recorded <code>approvalId</code> after acceptance.</p>
       <div class="inspector-grid">
         <div><h3>Tool declarations</h3><div id="annotations"></div></div>
         <div>

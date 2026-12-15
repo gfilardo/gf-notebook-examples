@@ -5,8 +5,17 @@ const object = properties => ({
   additionalProperties: false
 });
 const string = { type: 'string', minLength: 1, maxLength: 120 };
+const attemptString = { type: 'string', minLength: 1, maxLength: 100 };
+const defaultSelection = () => ({
+  offer: null,
+  offerId: null,
+  approval: null,
+  approvalId: null,
+  booking: null,
+  expired: false
+});
 
-export function createTools(api, refresh = () => {}) {
+export function createTools(api, refresh = () => {}, readSelection = defaultSelection) {
   const run = async (path, body) => {
     const result = await api(path, body);
     await refresh();
@@ -24,7 +33,16 @@ export function createTools(api, refresh = () => {}) {
       execute: () => api('/api/offers')
     },
     {
-      name: 'quote_ride',
+      name: 'read_selected_offer',
+      description: 'Read the currently selected offer in shared page state, including its offerId, version, booking status, and recorded approvalId once the user accepts. Never creates approval.',
+      inputSchema: object({}),
+      annotations: {
+        readOnlyHint: true
+      },
+      execute: async () => structuredClone(readSelection())
+    },
+    {
+      name: 'reserve_ride',
       description: 'Create a two-minute versioned ride offer. Does not book or charge. Returns material conditions.',
       inputSchema: object({ destination: string }),
       annotations: {
@@ -45,7 +63,7 @@ export function createTools(api, refresh = () => {}) {
     {
       name: 'book_ride',
       description: 'Contract A (Explicit capability binding, Part 3): commits a ride with prior recorded approval (offerId, approvalId, attemptId). May incur the disclosed fare and cancellation fee. Never creates approval.',
-      inputSchema: object({ offerId: string, approvalId: string, attemptId: string }),
+      inputSchema: object({ offerId: string, approvalId: string, attemptId: attemptString }),
       annotations: {
         readOnlyHint: false,
         consequentialHint: true

@@ -35,7 +35,7 @@ export function createLab({ api, now = Date.now, onChange = () => {} }) {
     log('agent', 'Quote available in shared page state', `${money(offer)} · Same offerId and version (v${offer.version ?? 1}) as the screen. No booking requested.`, 'neutral', offer);
   }
   function resultFor(name, input, result, error, lane = 'agent') {
-    if (name === 'lab_quote' || name === 'quote_ride') {
+    if (name === 'lab_quote' || name === 'reserve_ride') {
       if (!error) selectOffer(result);
       return;
     }
@@ -60,8 +60,12 @@ export function createLab({ api, now = Date.now, onChange = () => {} }) {
     const repeated = state.booking?.id === result.id;
     state.booking = { ...result, approvalChecked: result.approvalChecked ?? name === 'book_ride' };
     state.error = null;
-    if (state.booking.approvalChecked && !state.approval) {
-      state.approval = { id: input.approvalId, offerId: input.offerId, recorded: true };
+    if (state.booking.approvalChecked) {
+      if (!state.approval) {
+        state.approval = { id: input.approvalId, offerId: input.offerId, recorded: true, consumed: true };
+      } else {
+        state.approval = { ...state.approval, consumed: true };
+      }
     }
     const checked = result.approvalChecked ?? name === 'book_ride';
     log(
@@ -84,7 +88,19 @@ export function createLab({ api, now = Date.now, onChange = () => {} }) {
       );
     }
   }
-  const rawTools = [...createMisalignmentTools(api), ...createTools(api)];
+  const readSelection = () => {
+    const current = snapshot();
+    const activeApproval = current.approval && !current.approval.revoked ? current.approval : null;
+    return {
+      offer: current.offer,
+      offerId: current.offer?.id ?? null,
+      approval: current.approval,
+      approvalId: activeApproval?.id ?? null,
+      booking: current.booking,
+      expired: current.expired
+    };
+  };
+  const rawTools = [...createMisalignmentTools(api), ...createTools(api, () => {}, readSelection)];
   const tools = rawTools.map(tool => ({ ...tool, execute: input => execute(tool, input, 'agent') }));
   async function execute(tool, input, lane) {
     if (state.busy || resetPending) throw Error('ACTION_IN_PROGRESS');
@@ -329,6 +345,7 @@ export function friendlyError(code) {
     PRICE_CHANGED: 'The fare changed on the server. Reset and review the new offer.',
     APPROVAL_REVOKED: 'Approval was withdrawn. Start with a fresh offer.',
     APPROVAL_ALREADY_USED: 'This single-use approval was already consumed by a prior booking.',
+    OFFER_ALREADY_BOOKED: 'This offer has already been booked. Reset to get a fresh offer.',
     APPROVAL_MISMATCH: 'The approval does not match this offer version. Reset and approve the current offer.',
     ATTEMPT_REUSED_WITH_DIFFERENT_INPUT: 'This attemptId was already used with different booking inputs.',
     ACTION_IN_PROGRESS: 'Another operation is still running. Please wait.',

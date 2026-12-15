@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { createStore, Rejection } from './domain.mjs';
 
 export function createServer() {
-  const store = createStore(), sessions = new Map(), labApprovals = new Map(), legacyReceipts = new Map();
+  const store = createStore(), sessions = new Map(), legacyReceipts = new Map();
   const assets = new Map([
     ['/', ['index.html', 'text/html']],
     ['/app.mjs', ['app.mjs', 'text/javascript']],
@@ -71,11 +71,7 @@ export function createServer() {
       }
       // Application-controlled approval route; intentionally not exposed as an agent tool.
       // CSRF protects request origin, NOT proof of a human gesture. See README trust limits and Example 2.
-      if (path === '/api/approvals') {
-        const approval = store.approve(account, data.offerId);
-        labApprovals.set(JSON.stringify([account, data.offerId]), approval.id);
-        return send(201, approval);
-      }
+      if (path === '/api/approvals') return send(201, store.approve(account, data.offerId));
       // Intentionally flawed, isolated teaching route (Part 2). Never use this in a real booking service.
       if (path === '/api/lab/legacy-book') {
         const offer = store.offers(account).find(o => o.id === data.offerId);
@@ -97,11 +93,9 @@ export function createServer() {
         return send(201, legacyReceipts.get(key));
       }
       if (path === '/api/lab/checked-book') {
-        const approvalId = labApprovals.get(JSON.stringify([account, data.offerId]));
-        if (!approvalId) throw new Rejection('APPROVAL_REQUIRED');
-        const attemptId = typeof data.attemptId === 'string' && data.attemptId ? data.attemptId : 'lab-' + data.offerId;
+        const attemptId = data.attemptId === undefined ? 'lab-' + data.offerId : data.attemptId;
         return send(201, {
-          ...store.book(account, { offerId: data.offerId, approvalId, attemptId }),
+          ...store.bookChecked(account, { offerId: data.offerId, attemptId }),
           approvalChecked: true,
           attemptId
         });

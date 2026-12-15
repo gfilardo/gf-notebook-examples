@@ -33,11 +33,13 @@ $('tool').onchange = () => {
   const name = $('tool').value;
   const payload = name === 'book_ride'
     ? { offerId: offer?.id ?? '', approvalId: approval?.id ?? '', attemptId: offer ? `attempt-${offer.id.slice(0, 8)}` : 'attempt-1' }
-    : name.includes('book')
-      ? { offerId: offer?.id ?? '' }
-      : name === 'quote_ride'
-        ? { destination: 'Home' }
-        : {};
+    : name === 'lab_checked_book'
+      ? { offerId: offer?.id ?? '', ...(offer ? { attemptId: `lab-${offer.id}` } : {}) }
+      : name === 'lab_legacy_book'
+        ? { offerId: offer?.id ?? '' }
+        : name === 'reserve_ride'
+          ? { destination: 'Home' }
+          : {};
   $('input').value = JSON.stringify(payload, null, 2);
 };
 $('execute').onclick = async () => {

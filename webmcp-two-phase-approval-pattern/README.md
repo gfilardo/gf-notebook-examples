@@ -2,10 +2,10 @@
 
 A working companion for **WebMCP and the agent-ready web (Parts 1–3)**, focusing on Question 1 of the series: ***Was this specific offer approved?***
 
-The example contrasts **Part 2’s unintentional dark pattern**—where a visual confirmation gate exists on screen while a one-shot WebMCP tool calls a backend service that merely assumes price acceptance already happened—against **Part 3’s two-phase `Draft → Commit` transaction architecture**:
+The example contrasts **Part 2’s unintentional dark pattern**—where a visual confirmation gate exists on screen while a one-shot WebMCP tool calls a backend service that merely assumes price acceptance already happened—against **Part 3’s two-phase `Prepare → Commit` transaction architecture**:
 1. **Decoupled quote service:** Issues a versioned, short-lived offer record (`offerId`, `version`, 2-minute TTL) locking in the €85.00 surge price (3.4× the usual €25.00 fare), currency (`EUR`), and explicit post-dispatch cancellation terms (€12.00 fee).
 2. **Synchronized shared page state (`public/lab-state.mjs`):** Keeps the visual UI lane and the in-page WebMCP tool adapters (`document.modelContext.registerTool`) aligned on the active `offerId`, `version`, and recorded `approvalId`.
-3. **Transactional approval and idempotency store (`domain.mjs`):** Checks for a caller-scoped `attemptId` first (returning the stored booking on retries), then verifies an unexpired, unconsumed `approvalId` bound to the authenticated account and exact offer version, marking `approval.consumed = true` and recording `attemptId` atomically on commit.
+3. **Transactional approval and idempotency store (`domain.mjs`):** Checks the caller-scoped `attemptId` against the caller’s original inputs first (returning the stored booking on matching retries, or rejecting with `ATTEMPT_REUSED_WITH_DIFFERENT_INPUT`), then verifies an unexpired, unconsumed approval bound to the authenticated account and exact offer version, marking `approval.consumed = true`, enforcing one booking per offer (`OFFER_ALREADY_BOOKED`), and recording `attemptId` atomically on commit.
 
 All rides and charges are fictional. There is no AI model, external booking provider, or remote MCP server. Runtime dependencies: none.
 
@@ -65,7 +65,7 @@ flowchart TD
    With *Where is approval checked?* set to **Only on the screen · flawed (Part 2 shortcut)**, leave the €85.00 fare unaccepted. The human *Book ride* button remains disabled. Click **Let agent book**: the agent executes the in-page tool directly, commits the €85.00 charge without a recorded approval, and the upper screen immediately flashes red: *“A ride was booked without your acceptance.”*
 
 2. **Enforcing two-phase approval and shared state (Verified service — Part 3)**  
-   Click **Try with the approval check →** to load a fresh offer under **Also by the service · verified (Part 3 Draft → Commit)**. Click **Let agent book** without accepting: the backend rejects the request with `APPROVAL_REQUIRED`, leaving no booking. Next, click **Accept €85.00 fare** on the human card to create a server-side approval record (`/api/approvals`) and write `approvalId` into shared page state. Click **Retry agent booking**: the service verifies the unexpired, unconsumed approval and commits the ride.
+   Click **Try with the approval check →** to load a fresh offer under **Also by the service · verified (Part 3 Prepare → Commit)**. In verified mode, the guided **Let agent book** / **Retry agent booking** button exercises **Contract B** (`lab_checked_book` → `POST /api/lab/checked-book`, same-session server lookup using the default `attemptId` `lab-<offerId>`). Click **Let agent book** without accepting: the backend rejects the request with `APPROVAL_REQUIRED`, leaving no booking. Next, click **Accept €85.00 fare** on the human card to create a server-side approval record (`/api/approvals`) and write `approvalId` into shared page state. Click **Retry agent booking**: the service verifies the unexpired, unconsumed approval and commits the ride. (To exercise **Contract A** directly, call `read_selected_offer` to retrieve the selected `offerId` and recorded `approvalId`, then invoke `book_ride`.)
 
 3. **Testing transaction boundaries and stateful cancellation (Part 3 invariants)**  
    In the **Test transaction boundaries (Part 3 invariants)** panel below the two lanes, you can interactively exercise every boundary from Part 3:
@@ -94,16 +94,17 @@ For local Chrome testing:
 
 Part 3 presents two complementary tool contracts for verified booking, both included here:
 
-- **Contract A — Explicit capability binding (`book_ride({ offerId, approvalId, attemptId })` in `public/tools.mjs`):** Requires all three identifiers in `inputSchema`, making the prerequisite self-documenting when the agent reads synchronized quote/approval state via a companion read tool.
-- **Contract B — Same-session server lookup (`lab_checked_book({ offerId })` in `public/misalignment.mjs`):** Accepts `offerId` (and optional `attemptId`) while the backend resolves the current user’s unconsumed approval record for that exact offer version in the active session.
+- **Contract A — Explicit capability binding (`book_ride({ offerId, approvalId, attemptId })` in `public/tools.mjs`):** Requires all three identifiers in `inputSchema`, making the prerequisite self-documenting when the agent reads synchronized quote/approval state via the companion read tool `read_selected_offer`.
+- **Contract B — Same-session server lookup (`lab_checked_book({ offerId, attemptId? })` in `public/misalignment.mjs`):** Exercised by the guided **Let agent book** button in verified mode (omitting `attemptId`, which defaults to `lab-<offerId>`). Native callers can also supply an explicit `attemptId`; retries match the caller’s original inputs before performing approval lookup, while new attempts resolve the current user’s unconsumed approval record for that exact offer version.
 
 | Tool | Annotations | Role |
 | --- | --- | --- |
 | `lab_quote` | `readOnlyHint: false` | Creates the server-side €85.00 surge offer shared by both lanes. |
-| `lab_legacy_book` | `readOnlyHint: false`, `consequentialHint: true` | Demonstrates Part 2’s flawed service, which does not check approval. |
-| `lab_checked_book` | `readOnlyHint: false`, `consequentialHint: true` | **Contract B:** Looks up recorded approval for the account and exact offer version before booking. |
+| `lab_legacy_book` | `readOnlyHint: false`, `consequentialHint: true` | Demonstrates Part 2’s flawed service, which does not check approval (guided button in flawed mode). |
+| `lab_checked_book` | `readOnlyHint: false`, `consequentialHint: true` | **Contract B (guided button in verified mode):** Accepts `offerId` and optional `attemptId`; looks up recorded approval for the account and exact offer version on new attempts. |
 | `list_ride_offers` | `readOnlyHint: true` | Reads existing offers from the session store. |
-| `quote_ride` | `readOnlyHint: false` | Creates a versioned offer for a supplied destination. |
+| `read_selected_offer` | `readOnlyHint: true` | Reads the currently selected offer from shared page state, including its `offerId` and recorded `approvalId` once accepted (for Contract A callers). |
+| `reserve_ride` | `readOnlyHint: false` | Creates a versioned offer for a supplied destination. |
 | `read_rider_reviews` | `readOnlyHint: true`, `untrustedContentHint: true` | Returns fictional user text marked as untrusted data, not authority. |
 | `book_ride` | `readOnlyHint: false`, `consequentialHint: true` | **Contract A:** Expanded contract with explicit `offerId`, `approvalId`, and `attemptId`. |
 

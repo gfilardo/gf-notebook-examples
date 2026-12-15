@@ -7,7 +7,9 @@ export class Rejection extends Error {
 export function createStore({ now = Date.now } = {}) {
   const offers = new Map(),
     approvals = new Map(),
+    latestApprovals = new Map(),
     bookings = new Map(),
+    bookingsByOffer = new Map(),
     attempts = new Map();
 
   const basePriceCents = 2500;
@@ -25,6 +27,41 @@ export function createStore({ now = Date.now } = {}) {
   const current = (offer) => {
     if (now() >= offer.expiresAt) fail('OFFER_EXPIRED');
     if (offer.priceCents !== priceCents || offer.version !== currentVersion) fail('PRICE_CHANGED');
+  };
+
+  const commit = (account, { offerId, attemptId, fingerprint, resolveApproval }) => {
+    if (typeof attemptId !== 'string' || !attemptId || attemptId.length > 100) fail('INVALID_ATTEMPT', 400);
+    const key = JSON.stringify([account, attemptId]);
+    const prior = attempts.get(key);
+    if (prior) {
+      if (prior.fingerprint !== fingerprint) fail('ATTEMPT_REUSED_WITH_DIFFERENT_INPUT');
+      return structuredClone(bookings.get(prior.bookingId));
+    }
+    const approvalId = resolveApproval();
+    const offer = owned(offers, offerId, account);
+    const approval = owned(approvals, approvalId, account);
+    current(offer);
+    if (approval.offerId !== offerId || approval.version !== offer.version) fail('APPROVAL_MISMATCH');
+    if (approval.revoked) fail('APPROVAL_REVOKED');
+    if (approval.consumed) fail('APPROVAL_ALREADY_USED');
+    if (bookingsByOffer.has(offerId)) fail('OFFER_ALREADY_BOOKED');
+    // No await between validation and commit: atomic within this single-process simulation.
+    const booking = {
+      id: randomUUID(),
+      account,
+      offerId,
+      version: offer.version,
+      destination: offer.destination,
+      priceCents: offer.priceCents,
+      currency: offer.currency,
+      cancellationFeeCents: offer.cancellationFeeCents,
+      status: 'BOOKED'
+    };
+    approval.consumed = true;
+    bookings.set(booking.id, booking);
+    bookingsByOffer.set(offerId, booking.id);
+    attempts.set(key, { fingerprint, bookingId: booking.id });
+    return structuredClone(booking);
   };
 
   return {
@@ -65,6 +102,7 @@ export function createStore({ now = Date.now } = {}) {
         consumed: false
       };
       approvals.set(approval.id, approval);
+      latestApprovals.set(JSON.stringify([account, offerId]), approval.id);
       return structuredClone(approval);
     },
     revoke(account, id) {
@@ -83,36 +121,24 @@ export function createStore({ now = Date.now } = {}) {
       return structuredClone(booking);
     },
     book(account, { offerId, approvalId, attemptId }) {
-      if (typeof attemptId !== 'string' || !attemptId || attemptId.length > 100) fail('INVALID_ATTEMPT', 400);
-      const key = JSON.stringify([account, attemptId]);
-      const fingerprint = JSON.stringify([offerId, approvalId]);
-      const prior = attempts.get(key);
-      if (prior) {
-        if (prior.fingerprint !== fingerprint) fail('ATTEMPT_REUSED_WITH_DIFFERENT_INPUT');
-        return structuredClone(bookings.get(prior.bookingId));
-      }
-      const offer = owned(offers, offerId, account);
-      const approval = owned(approvals, approvalId, account);
-      current(offer);
-      if (approval.offerId !== offerId || approval.version !== offer.version) fail('APPROVAL_MISMATCH');
-      if (approval.revoked) fail('APPROVAL_REVOKED');
-      if (approval.consumed) fail('APPROVAL_ALREADY_USED');
-      // No await between validation and commit: atomic within this single-process simulation.
-      const booking = {
-        id: randomUUID(),
-        account,
+      return commit(account, {
         offerId,
-        version: offer.version,
-        destination: offer.destination,
-        priceCents: offer.priceCents,
-        currency: offer.currency,
-        cancellationFeeCents: offer.cancellationFeeCents,
-        status: 'BOOKED'
-      };
-      approval.consumed = true;
-      bookings.set(booking.id, booking);
-      attempts.set(key, { fingerprint, bookingId: booking.id });
-      return structuredClone(booking);
+        attemptId,
+        fingerprint: JSON.stringify(['explicit', offerId, approvalId]),
+        resolveApproval: () => approvalId
+      });
+    },
+    bookChecked(account, { offerId, attemptId }) {
+      return commit(account, {
+        offerId,
+        attemptId,
+        fingerprint: JSON.stringify(['session-lookup', offerId]),
+        resolveApproval: () => {
+          const approvalId = latestApprovals.get(JSON.stringify([account, offerId]));
+          if (!approvalId) fail('APPROVAL_REQUIRED');
+          return approvalId;
+        }
+      });
     },
     price(cents) {
       if (!Number.isSafeInteger(cents) || cents < 100 || cents > 100000) fail('INVALID_PRICE', 400);

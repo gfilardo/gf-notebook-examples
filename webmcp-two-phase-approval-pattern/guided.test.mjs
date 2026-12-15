@@ -79,6 +79,50 @@ test('native/in-page callbacks update the same state as the local button, withou
   assert.equal(lab.snapshot().booking.id, result.id);
 });
 
+test('Contract A caller reads selected offer and recorded approvalId via registered read tool; Contract B accepts explicit attemptId', async t => {
+  const { lab } = await fixture(t);
+  await lab.start('checked');
+  const readSelected = lab.tools.find(t => t.name === 'read_selected_offer');
+  const bookRide = lab.tools.find(t => t.name === 'book_ride');
+  const checkedBook = lab.tools.find(t => t.name === 'lab_checked_book');
+  assert.equal(readSelected.annotations.readOnlyHint, true);
+
+  const beforeAccept = await readSelected.execute({});
+  assert.equal(beforeAccept.offerId, lab.snapshot().offer.id);
+  assert.equal(beforeAccept.approvalId, null);
+
+  await lab.accept();
+  const afterAccept = await readSelected.execute({});
+  assert.equal(afterAccept.offerId, lab.snapshot().offer.id);
+  assert.equal(afterAccept.approvalId, lab.snapshot().approval.id);
+
+  const booked = await bookRide.execute({
+    offerId: afterAccept.offerId,
+    approvalId: afterAccept.approvalId,
+    attemptId: 'contract-a-attempt'
+  });
+  assert.equal(booked.status, 'BOOKED');
+  assert.equal(lab.snapshot().booking.id, booked.id);
+  const afterBook = await readSelected.execute({});
+  assert.equal(afterBook.booking.id, booked.id);
+  assert.equal(afterBook.approval.consumed, true);
+
+  // Revocation hides active approvalId from read_selected_offer while preserving revoked state.
+  await lab.start('checked');
+  await lab.accept();
+  await lab.cancelOrRevoke();
+  const afterRevoke = await readSelected.execute({});
+  assert.equal(afterRevoke.approval.revoked, true);
+  assert.equal(afterRevoke.approvalId, null);
+
+  // Native Contract B caller can pass explicit attemptId while guided button keeps default.
+  await lab.start('checked');
+  await lab.accept();
+  const explicit = await checkedBook.execute({ offerId: lab.snapshot().offer.id, attemptId: 'native-explicit-1' });
+  assert.equal(explicit.attemptId, 'native-explicit-1');
+  assert.equal(lab.snapshot().booking.id, explicit.id);
+});
+
 test('offer expiry prompts reset; an already booked offer stays inspectable', async t => {
   const { api } = await fixture(t); let now = Date.now();
   const lab = createLab({ api, now: () => now });

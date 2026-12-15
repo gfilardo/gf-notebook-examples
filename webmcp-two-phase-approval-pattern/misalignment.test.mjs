@@ -46,6 +46,64 @@ test('same quote: legacy API books without acceptance; corrected API rejects, th
   assert.ok(approval.id);
 });
 
+test('HTTP regression: one booking per offer across contracts, Contract B retry stability, and attempt-input checks', async t => {
+  const server = createServer();
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  const session = await fetch(origin + '/api/session');
+  const cookie = session.headers.get('set-cookie').split(';')[0];
+  const { csrf } = await session.json();
+  const api = async (path, input) => {
+    const r = await fetch(origin + path, { method: 'POST', headers: { cookie, origin, 'x-csrf-token': csrf }, body: JSON.stringify(input) });
+    const value = await r.json(); if (!r.ok) throw Error(value.code); return value;
+  };
+  const tools = createMisalignmentTools(api);
+  const call = (name, args) => tools.find(x => x.name === name).execute(args);
+
+  // Scenario 1a: two approvals issued before either is used; Contract A books, Contract B distinct attempt fails.
+  const offer1 = await call('lab_quote', {});
+  const a1 = await api('/api/approvals', { offerId: offer1.id });
+  const a2 = await api('/api/approvals', { offerId: offer1.id });
+  const booked1 = await api('/api/bookings', { offerId: offer1.id, approvalId: a1.id, attemptId: 'cross-a-1' });
+  assert.equal(booked1.status, 'BOOKED');
+  await assert.rejects(call('lab_checked_book', { offerId: offer1.id, attemptId: 'cross-b-1' }), /OFFER_ALREADY_BOOKED/);
+  // Scenario 3 (Contract A): changing explicit approvalId or offerId with same attemptId fails.
+  await assert.rejects(api('/api/bookings', { offerId: offer1.id, approvalId: a2.id, attemptId: 'cross-a-1' }), /ATTEMPT_REUSED_WITH_DIFFERENT_INPUT/);
+
+  // Scenario 1b: two approvals issued before either is used; Contract B books, Contract A distinct attempt fails.
+  const offer2 = await call('lab_quote', {});
+  const b1 = await api('/api/approvals', { offerId: offer2.id });
+  await api('/api/approvals', { offerId: offer2.id });
+  const booked2 = await call('lab_checked_book', { offerId: offer2.id, attemptId: 'cross-b-2' });
+  assert.equal(booked2.status, 'BOOKED');
+  await assert.rejects(api('/api/bookings', { offerId: offer2.id, approvalId: b1.id, attemptId: 'cross-a-2' }), /OFFER_ALREADY_BOOKED/);
+  await assert.rejects(api('/api/bookings', { offerId: offer2.id, approvalId: a1.id, attemptId: 'cross-a-1' }), /ATTEMPT_REUSED_WITH_DIFFERENT_INPUT/);
+
+  // Scenario 2a: Contract B with guided default attempt key survives a later approval lookup change.
+  const offerDefault = await call('lab_quote', {});
+  await api('/api/approvals', { offerId: offerDefault.id });
+  const defaultBooking = await call('lab_checked_book', { offerId: offerDefault.id });
+  assert.equal(defaultBooking.attemptId, 'lab-' + offerDefault.id);
+  await api('/api/approvals', { offerId: offerDefault.id });
+  const defaultRetry = await call('lab_checked_book', { offerId: offerDefault.id });
+  assert.equal(defaultRetry.id, defaultBooking.id);
+
+  // Scenario 2b: Contract B with explicit attempt key survives a later approval lookup change.
+  const offerExplicit = await call('lab_quote', {});
+  await api('/api/approvals', { offerId: offerExplicit.id });
+  const explicitBooking = await call('lab_checked_book', { offerId: offerExplicit.id, attemptId: 'explicit-b-key' });
+  assert.equal(explicitBooking.attemptId, 'explicit-b-key');
+  await api('/api/approvals', { offerId: offerExplicit.id });
+  const explicitRetry = await call('lab_checked_book', { offerId: offerExplicit.id, attemptId: 'explicit-b-key' });
+  assert.equal(explicitRetry.id, explicitBooking.id);
+  await assert.rejects(call('lab_checked_book', { offerId: offerExplicit.id, attemptId: 'fresh-b-key' }), /OFFER_ALREADY_BOOKED/);
+
+  // Scenario 3 (Contract B): reusing attempt key with a different offer fails with ATTEMPT_REUSED_WITH_DIFFERENT_INPUT.
+  const otherOffer = await call('lab_quote', {});
+  await assert.rejects(call('lab_checked_book', { offerId: otherOffer.id, attemptId: 'explicit-b-key' }), /ATTEMPT_REUSED_WITH_DIFFERENT_INPUT/);
+});
+
 test('both booking adapters advertise consequence; metadata does not implement consent', () => {
   const tools = createMisalignmentTools(() => {});
   for (const name of ['lab_legacy_book', 'lab_checked_book']) {
@@ -53,6 +111,10 @@ test('both booking adapters advertise consequence; metadata does not implement c
     assert.equal(tool.annotations.consequentialHint, true);
     assert.equal(tool.annotations.readOnlyHint, false);
     assert.deepEqual(tool.inputSchema.required, ['offerId']);
+    assert.equal(tool.inputSchema.additionalProperties, false);
   }
+  const checked = tools.find(x => x.name === 'lab_checked_book');
+  assert.equal(checked.inputSchema.properties.attemptId.type, 'string');
+  assert.equal(tools.find(x => x.name === 'lab_legacy_book').inputSchema.properties.attemptId, undefined);
   assert.ok(!tools.some(t => /approve|accept/.test(t.name)));
 });
